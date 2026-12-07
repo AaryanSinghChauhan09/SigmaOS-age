@@ -5,6 +5,8 @@
 
 use std::collections::HashMap;
 
+pub mod crypto;
+
 /// Age key type
 #[derive(Debug, Clone, PartialEq)]
 pub enum AgeKeyType {
@@ -73,8 +75,12 @@ pub struct EncryptedFile {
     pub recipients: Vec<String>,
     /// Encryption algorithm
     pub algorithm: String,
-    /// Checksum
+    /// Checksum (SHA-256 of the sealed blob)
     pub checksum: String,
+    /// Sealed ciphertext blob (`MAGIC || ephemeral || nonce || ct`)
+    pub blob: Vec<u8>,
+    /// Per-recipient key-wrap stanzas
+    pub stanzas: Vec<crypto::Stanza>,
 }
 
 /// Encryption statistics
@@ -117,15 +123,18 @@ impl AgeEncryptionService {
         Self::default()
     }
 
-    /// Initialize with default identity
+    /// Initialize with a freshly generated default identity.
+    /// The private key is a real random X25519 scalar — it is shown once
+    /// via [`Self::default_identity_secret`] and should be stored by the
+    /// caller; it is not recoverable afterwards.
     pub fn initialize(&mut self) {
-        // Generate a default identity
+        let kp = crypto::generate_keypair();
+        let public_key = crypto::encode_public(&kp.public);
         let identity = AgeIdentity {
             id: "default".into(),
             identity_type: AgeKeyType::X25519,
-            private_key:
-                "AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ".into(),
-            public_key: "age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq".into(),
+            private_key: crypto::encode_secret(&kp.secret),
+            public_key: public_key.clone(),
             name: "Default Identity".into(),
             description: "Default age identity".into(),
             created_at: std::time::SystemTime::now()
@@ -142,7 +151,7 @@ impl AgeEncryptionService {
         let recipient = AgeRecipient {
             id: "default".into(),
             recipient_type: AgeKeyType::X25519,
-            public_key: "age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq".into(),
+            public_key,
             name: "Default Recipient".into(),
             description: "Default age recipient".into(),
             created_at: std::time::SystemTime::now()
@@ -155,12 +164,14 @@ impl AgeEncryptionService {
         self.stats.total_recipients += 1;
     }
 
-    /// Generate new X25519 key pair
+    /// Generate a new real X25519 key pair.
+    /// Returns `(AGE-SECRET-KEY-1..., age1...)`.
     pub fn generate_x25519_keypair(&self) -> (String, String) {
-        // Simplified key generation - in real implementation would use actual crypto
-        let private_key = format!("AGE-SECRET-KEY-1{}", generate_random_string(58));
-        let public_key = format!("age1{}", generate_random_string(58));
-        (private_key, public_key)
+        let kp = crypto::generate_keypair();
+        (
+            crypto::encode_secret(&kp.secret),
+            crypto::encode_public(&kp.public),
+        )
     }
 
     /// Add recipient
@@ -212,6 +223,14 @@ impl AgeEncryptionService {
         self.identities.get(identity_id)
     }
 
+    /// Return the default identity's secret key for one-time display/backup.
+    /// Callers should persist it out-of-band; it is not stored elsewhere.
+    pub fn default_identity_secret(&self) -> Option<&str> {
+        self.identities
+            .get("default")
+            .map(|i| i.private_key.as_str())
+    }
+
     /// Get identity mutably
     pub fn get_identity_mut(&mut self, identity_id: &str) -> Option<&mut AgeIdentity> {
         self.identities.get_mut(identity_id)
@@ -229,39 +248,48 @@ impl AgeEncryptionService {
         data: Vec<u8>,
         recipient_ids: Vec<String>,
     ) -> Result<String, String> {
-        // Validate recipients exist
-        for recipient_id in &recipient_ids {
-            if !self.recipients.contains_key(recipient_id) {
-                return Err(format!("Recipient {} not found", recipient_id));
-            }
-        }
-
         let file_id = format!("enc-{}", self.stats.total_encrypted + 1);
         let encrypted_filename = format!("{}.age", original_filename);
 
-        // Simulate encryption - in real implementation would use actual crypto
-        let encrypted_data = simulate_encryption(&data, &recipient_ids);
+        // Resolve recipient public keys; only X25519 is supported.
+        let mut pubs = Vec::with_capacity(recipient_ids.len());
+        for rid in &recipient_ids {
+            let r = self
+                .recipients
+                .get(rid)
+                .ok_or_else(|| format!("Recipient {} not found", rid))?;
+            if r.recipient_type != AgeKeyType::X25519 {
+                return Err(format!("Recipient {} is not X25519", rid));
+            }
+            pubs.push(r.public_key.clone());
+        }
+
+        let sealed = crypto::seal(&pubs, &data).map_err(|e| format!("seal failed: {e}"))?;
+        let blob = sealed.blob;
 
         let encrypted_file = EncryptedFile {
             id: file_id.clone(),
             original_filename,
             encrypted_filename,
-            size: encrypted_data.len() as u64,
+            size: blob.len() as u64,
             encrypted_at: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
                 .as_secs(),
             recipients: recipient_ids,
-            algorithm: "age-v1".into(),
-            checksum: calculate_checksum(&encrypted_data),
+            algorithm: "sigmaos-age-v1".into(),
+            checksum: crypto::sha256_hex(&blob),
+            blob,
+            stanzas: sealed.stanzas,
         };
 
         let encrypted_at = encrypted_file.encrypted_at;
+        let enc_size = encrypted_file.size;
         self.encrypted_files.insert(file_id.clone(), encrypted_file);
 
         // Update statistics
         self.stats.total_encrypted += 1;
-        self.stats.total_bytes_encrypted += encrypted_data.len() as u64;
+        self.stats.total_bytes_encrypted += enc_size;
         self.stats.last_encryption = encrypted_at;
 
         Ok(file_id)
@@ -275,18 +303,29 @@ impl AgeEncryptionService {
             .get(file_id)
             .ok_or_else(|| format!("Encrypted file {} not found", file_id))?;
 
-        // Validate identity exists and has access
-        let _identity = self
+        // Validate identity exists, is X25519, and is a recipient.
+        let identity = self
             .identities
             .get(identity_id)
             .ok_or_else(|| format!("Identity {} not found", identity_id))?;
-
+        if identity.identity_type != AgeKeyType::X25519 {
+            return Err("Identity is not X25519".into());
+        }
         if !encrypted_file.recipients.contains(&identity_id.to_string()) {
             return Err("Identity does not have access to this file".into());
         }
 
-        // Simulate decryption - in real implementation would use actual crypto
-        let decrypted_data = simulate_decryption(&encrypted_file.id, identity_id);
+        // Verify blob integrity before decrypting.
+        if crypto::sha256_hex(&encrypted_file.blob) != encrypted_file.checksum {
+            return Err("Checksum mismatch — blob corrupted".into());
+        }
+
+        let sealed = crypto::Sealed {
+            blob: encrypted_file.blob.clone(),
+            stanzas: encrypted_file.stanzas.clone(),
+        };
+        let decrypted_data = crypto::open(&identity.private_key, &sealed)
+            .map_err(|e| format!("decrypt failed: {e}"))?;
 
         // Update identity last used
         if let Some(identity) = self.identities.get_mut(identity_id) {
@@ -381,53 +420,6 @@ impl AgeEncryptionService {
         self.stats.total_encrypted = self.encrypted_files.len() as u64;
         self.stats.total_bytes_encrypted = self.encrypted_files.values().map(|f| f.size).sum();
     }
-}
-
-/// Generate random string for key generation
-fn generate_random_string(length: usize) -> String {
-    const CHARSET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-    let mut result = String::new();
-    let mut seed = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos() as u64;
-
-    for _ in 0..length {
-        seed = seed.wrapping_mul(1103515245).wrapping_add(12345);
-        let index = (seed % CHARSET.len() as u64) as usize;
-        result.push(CHARSET[index] as char);
-    }
-
-    result
-}
-
-/// Simulate encryption
-fn simulate_encryption(data: &[u8], recipients: &[String]) -> Vec<u8> {
-    // Simple XOR encryption for demonstration
-    let mut encrypted = data.to_vec();
-    let key_string = recipients.join(",");
-    let key = key_string.as_bytes();
-
-    for (i, byte) in encrypted.iter_mut().enumerate() {
-        *byte ^= key[i % key.len()];
-    }
-
-    encrypted
-}
-
-/// Simulate decryption
-fn simulate_decryption(file_id: &str, identity_id: &str) -> Vec<u8> {
-    // Return dummy decrypted data
-    format!("Decrypted data for {} using {}", file_id, identity_id).into_bytes()
-}
-
-/// Calculate checksum
-fn calculate_checksum(data: &[u8]) -> String {
-    let mut hash = 0u64;
-    for &byte in data {
-        hash = hash.wrapping_mul(31).wrapping_add(byte as u64);
-    }
-    format!("{:016x}", hash)
 }
 
 /// Encryption export data
