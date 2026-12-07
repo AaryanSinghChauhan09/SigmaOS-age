@@ -366,6 +366,108 @@ pub fn sha256_hex(data: &[u8]) -> String {
     d.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+// ---- Wire format ----
+//
+// Sealed payloads serialize as:
+//   "SIGAGE01" (8B magic)
+//   u32be stanza_count
+//   per stanza:
+//     u16be recipient_len, recipient bech32 bytes
+//     u32be ephemeral_len, ephemeral bytes (32)
+//     u32be nonce_len, nonce bytes (12)
+//     u32be wrapped_len, wrapped bytes
+//   blob bytes (MAGIC || eph || nonce || ct)
+
+const WIRE_MAGIC: &[u8; 8] = b"SIGAGE01";
+
+fn put_u16(out: &mut Vec<u8>, v: u16) {
+    out.extend_from_slice(&v.to_be_bytes());
+}
+fn put_u32(out: &mut Vec<u8>, v: u32) {
+    out.extend_from_slice(&v.to_be_bytes());
+}
+
+fn get_u16(b: &[u8], off: &mut usize) -> Option<u16> {
+    let v = u16::from_be_bytes(b.get(*off..*off + 2)?.try_into().ok()?);
+    *off += 2;
+    Some(v)
+}
+fn get_u32(b: &[u8], off: &mut usize) -> Option<u32> {
+    let v = u32::from_be_bytes(b.get(*off..*off + 4)?.try_into().ok()?);
+    *off += 4;
+    Some(v)
+}
+fn get_bytes<'a>(b: &'a [u8], off: &mut usize, len: usize) -> Option<&'a [u8]> {
+    let v = b.get(*off..*off + len)?;
+    *off += len;
+    Some(v)
+}
+
+/// Serialize a `Sealed` to its wire bytes.
+pub fn encode_sealed(sealed: &Sealed) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(WIRE_MAGIC);
+    put_u32(&mut out, sealed.stanzas.len() as u32);
+    for s in &sealed.stanzas {
+        let rb = s.recipient.as_bytes();
+        put_u16(&mut out, rb.len() as u16);
+        out.extend_from_slice(rb);
+        put_u32(&mut out, s.ephemeral.len() as u32);
+        out.extend_from_slice(&s.ephemeral);
+        put_u32(&mut out, s.nonce.len() as u32);
+        out.extend_from_slice(&s.nonce);
+        put_u32(&mut out, s.wrapped.len() as u32);
+        out.extend_from_slice(&s.wrapped);
+    }
+    out.extend_from_slice(&sealed.blob);
+    out
+}
+
+/// Parse wire bytes back into a `Sealed`.
+pub fn decode_sealed(data: &[u8]) -> Result<Sealed, String> {
+    if data.len() < 12 || &data[..8] != WIRE_MAGIC {
+        return Err("not a SIGAGE01 file".into());
+    }
+    let mut off = 8usize;
+    let count = get_u32(data, &mut off).ok_or("truncated header")? as usize;
+    let mut stanzas = Vec::with_capacity(count.min(1024));
+    for _ in 0..count {
+        let rlen = get_u16(data, &mut off).ok_or("truncated stanza")? as usize;
+        let recipient = String::from_utf8(
+            get_bytes(data, &mut off, rlen)
+                .ok_or("truncated recipient")?
+                .to_vec(),
+        )
+        .map_err(|_| "bad recipient utf8")?;
+        let elen = get_u32(data, &mut off).ok_or("truncated stanza")? as usize;
+        let ephemeral = get_bytes(data, &mut off, elen)
+            .ok_or("truncated ephemeral")?
+            .to_vec();
+        let nlen = get_u32(data, &mut off).ok_or("truncated stanza")? as usize;
+        let nonce = get_bytes(data, &mut off, nlen)
+            .ok_or("truncated nonce")?
+            .to_vec();
+        let wlen = get_u32(data, &mut off).ok_or("truncated stanza")? as usize;
+        let wrapped = get_bytes(data, &mut off, wlen)
+            .ok_or("truncated wrapped")?
+            .to_vec();
+        stanzas.push(Stanza {
+            recipient,
+            ephemeral,
+            nonce,
+            wrapped,
+        });
+    }
+    let blob = data[off..].to_vec();
+    if blob.len() < 8 + 32 + 12 + 16 {
+        return Err("truncated blob".into());
+    }
+    if &blob[..8] != MAGIC {
+        return Err("bad blob magic".into());
+    }
+    Ok(Sealed { blob, stanzas })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -434,5 +536,31 @@ mod tests {
         // Arrange & Act & Assert
         assert!(seal(&["not-a-key".into()], b"x").is_err());
         assert!(seal(&[], b"x").is_err());
+    }
+
+    #[test]
+    fn test_wire_roundtrip() {
+        // Arrange
+        let alice = generate_keypair();
+        let bob = generate_keypair();
+        let alice_pub = encode_public(&alice.public);
+        let bob_pub = encode_public(&bob.public);
+        let sealed = seal(&[alice_pub.clone(), bob_pub], b"wire test").unwrap();
+
+        // Act
+        let wire = encode_sealed(&sealed);
+        let back = decode_sealed(&wire).unwrap();
+
+        // Assert
+        assert_eq!(back.stanzas.len(), 2);
+        assert_eq!(back.blob, sealed.blob);
+        let alice_secret = encode_secret(&alice.secret);
+        assert_eq!(open(&alice_secret, &back).unwrap(), b"wire test");
+    }
+
+    #[test]
+    fn test_decode_rejects_garbage() {
+        assert!(decode_sealed(b"hello").is_err());
+        assert!(decode_sealed(&[0u8; 64]).is_err());
     }
 }
