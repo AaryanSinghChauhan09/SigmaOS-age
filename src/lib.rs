@@ -139,7 +139,7 @@ impl AgeEncryptionService {
             description: "Default age identity".into(),
             created_at: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
+                .unwrap_or_default()
                 .as_secs(),
             last_used: None,
         };
@@ -156,7 +156,7 @@ impl AgeEncryptionService {
             description: "Default age recipient".into(),
             created_at: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
+                .unwrap_or_default()
                 .as_secs(),
         };
 
@@ -274,7 +274,7 @@ impl AgeEncryptionService {
             size: blob.len() as u64,
             encrypted_at: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
+                .unwrap_or_default()
                 .as_secs(),
             recipients: recipient_ids,
             algorithm: "sigmaos-age-v1".into(),
@@ -332,7 +332,7 @@ impl AgeEncryptionService {
             identity.last_used = Some(
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
+                    .unwrap_or_default()
                     .as_secs(),
             );
         }
@@ -342,7 +342,7 @@ impl AgeEncryptionService {
         self.stats.total_bytes_decrypted += decrypted_data.len() as u64;
         self.stats.last_decryption = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
+            .unwrap_or_default()
             .as_secs();
 
         Ok(decrypted_data)
