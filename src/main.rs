@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! sigmaos-age — SigmaOS age-compatible file encryption CLI.
 //!
 //! Usage:

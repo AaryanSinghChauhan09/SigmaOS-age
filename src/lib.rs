@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! SigmaOS-age — comprehensive age encryption component.
 //!
 //! Provides age encryption functionality for file and data encryption,
