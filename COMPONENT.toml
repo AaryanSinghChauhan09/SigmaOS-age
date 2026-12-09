@@ -3,7 +3,7 @@ name = "SigmaOS-age"
 tier = 2
 stability = "beta"
 language = "rust"
-description = "GitHub description is a placeholder; component scope remains unclassified."
+description = "Provides age encryption functionality for file and data encryption, including key generation, encryption, decryption, and recipient management."
 upstream = []
 
 [contract]
