@@ -369,10 +369,7 @@ impl AgeEncryptionService {
 
     /// Delete encrypted file
     pub fn delete_encrypted_file(&mut self, file_id: &str) -> bool {
-        if self.encrypted_files.remove(file_id).is_some() {
-            return true;
-        }
-        false
+        self.encrypted_files.remove(file_id).is_some()
     }
 
     /// Search encrypted files
