@@ -1,6 +1,6 @@
 ---
 name: sigmaos-age-maintenance
-description: Maintain SigmaOS-age (system): Provides age encryption functionality for file and data encryption, including key generation, encryption, decryption, and recipient management.
+description: "Maintain SigmaOS-age (system): Provides age encryption functionality for file and data encryption, including key generation, encryption, decryption, and recipient management."
 ---
 
 # SigmaOS-age Maintenance & Parity Skill
