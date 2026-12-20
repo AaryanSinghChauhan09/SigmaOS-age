@@ -4,7 +4,7 @@
 
 ## 1. Current Working Status
 
-- **Description:** GitHub description is a placeholder; component scope remains unclassified.
+- **Description:** Provides age encryption functionality for file and data encryption, including key generation, encryption, decryption, and recipient management.
 - **Working State:** **Implemented & Tested**
 - **Component Metadata:** Name `SigmaOS-age` · Version `0.1.0` · Kind `security` · Category `Security`
 - **Declared Maturity:** `Implemented` | **Active Registry (`COMPONENTS-ACTIVE.toml`):** No
