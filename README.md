@@ -1,6 +1,6 @@
 # SigmaOS-age
 
-GitHub description is a placeholder; component scope remains unclassified.
+Provides age encryption functionality for file and data encryption, including key generation, encryption, decryption, and recipient management.
 
 - **Category:** Security
 - **Engine:** security
