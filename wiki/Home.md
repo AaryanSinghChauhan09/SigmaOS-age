@@ -4,7 +4,7 @@ Provides age encryption functionality for file and data encryption, including ke
 
 ## Overview
 
-`SigmaOS-age` is a SigmaOS component repository. It follows the fleet-wide
+`SigmaOS-age` — Provides age encryption functionality for file and data encryption, including key generation, encryption, decryption, and recipient management. It follows the fleet-wide
 engineering principles: single responsibility, fail-fast errors, secure
 defaults, AAA-tested code, and SigmaOS identity only.
 
