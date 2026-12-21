@@ -4,7 +4,7 @@ Provides age encryption functionality for file and data encryption, including ke
 
 ## Component contract
 
-- **Provides:** component
+- **Provides:** `sigmaos-age`
 - **Maturity:** Implemented
 - **Language:** rust
 
