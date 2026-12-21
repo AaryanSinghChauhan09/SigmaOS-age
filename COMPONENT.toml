@@ -7,7 +7,7 @@ description = "Provides age encryption functionality for file and data encryptio
 upstream = []
 
 [contract]
-provides = ["component"]
+provides = ["sigmaos-age"]
 depends_on = []
 
 [maturity]
