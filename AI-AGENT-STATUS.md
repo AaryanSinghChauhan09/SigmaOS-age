@@ -8,10 +8,10 @@ state. Regenerate rather than hand-editing; per-repo truth lives in
 
 - **Component:** SigmaOS-age
 - **Description:** Provides age encryption functionality for file and data encryption, including key generation, encryption, decryption, and recipient management.
-- **Implementation:** Rust crate — 3 source file(s), ~1467 LOC
+- **Implementation:** Rust — 4 source file(s), ~1477 LOC + 1 shell script(s), ~77 LOC
 - **Language:** rust · **Maturity:** Implemented
 - **Tests:** `tests/` present · **CI workflows:** 2
-- **Last commit:** docs(readme): regenerate from component state + real CLI usage (2026-12-21)
+- **Last commit:** docs(readme): regenerate — Quick start + What's next sections (2026-12-21)
 - **Working tree:** clean
 
 ## Connection status
