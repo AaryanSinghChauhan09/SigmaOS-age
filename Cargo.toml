@@ -3,7 +3,7 @@ name = "sigmaos_age"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "SigmaOS age component"
+description = "Provides age encryption functionality for file and data encryption, including key generation, encryption, decryption, and recipient management."
 
 [lib]
 name = "sigmaos_age"
