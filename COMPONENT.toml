@@ -4,6 +4,7 @@ tier = 2
 stability = "beta"
 language = "rust"
 description = "Provides age encryption functionality for file and data encryption, including key generation, encryption, decryption, and recipient management."
+license = "GPL-3.0-or-later"
 upstream = []
 
 [contract]
